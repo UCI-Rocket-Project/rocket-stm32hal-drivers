@@ -1,19 +1,44 @@
 #include "tc_max31855_spi.h"
 
-TcMax31855Spi::TcMax31855Spi(SPI_HandleTypeDef *hspi, GPIO_TypeDef *csPort, uint16_t csPin, uint32_t timeout) : _hspi(hspi), _csPort(csPort), _csPin(csPin), _timeout(timeout) {}
+TcMax31855Spi::TcMax31855Spi(SPI_HandleTypeDef *hspi, GPIO_TypeDef *csPort, uint16_t csPin) : _hspi(hspi), _csPort(csPort), _csPin(csPin) {}
 
-TcMax31855Spi::Data TcMax31855Spi::Read() {
-    TcMax31855Spi::Data data;
-    data.valid = false;
+bool TcMax31855Spi::StartReadAsync() {
+    if (_state != DriverState::IDLE && _state != DriverState::ERROR) return false;
+    // check the shared bus before asserting CS so we don't mess up another sensor' read
+    if (HAL_SPI_GetState(_hspi) != HAL_SPI_STATE_READY) return false;
 
-    uint8_t buffer[4] = {0};
-    HAL_GPIO_WritePin(_csPort, _csPin, GPIO_PIN_RESET);                        // start SPI transaction
-    HAL_StatusTypeDef response = HAL_SPI_Receive(_hspi, buffer, 4, _timeout);  // read 8-bits four times from MISO line
+    for (auto &byte : _rxBuffer) byte = 0;
+    _state = DriverState::RECEIVING;
+    HAL_GPIO_WritePin(_csPort, _csPin, GPIO_PIN_RESET);            // start SPI transaction
+    HAL_StatusTypeDef response = HAL_SPI_Receive_IT(_hspi, _rxBuffer, 4);  // read 8-bits four times from MISO line
+    if (response == HAL_OK) return true;
+
     HAL_GPIO_WritePin(_csPort, _csPin, GPIO_PIN_SET);
+    _state = DriverState::ERROR;
+    return false;
+}
 
-    if (response != HAL_OK) return data;
+void TcMax31855Spi::HandleRxComplete() {
+    if (_state != DriverState::RECEIVING) return;
+    HAL_GPIO_WritePin(_csPort, _csPin, GPIO_PIN_SET);
+    _state = DriverState::DATA_READY;
+}
 
-    uint32_t d = ((uint32_t)buffer[0] << 24) | ((uint32_t)buffer[1] << 16) | ((uint32_t)buffer[2] << 8) | ((uint32_t)buffer[3]);
+void TcMax31855Spi::HandleError() {
+    if (_state != DriverState::RECEIVING) return;
+    HAL_GPIO_WritePin(_csPort, _csPin, GPIO_PIN_SET);
+    _state = DriverState::ERROR;
+}
+
+bool TcMax31855Spi::IsDataReady() const { return _state == DriverState::DATA_READY; }
+
+std::optional<TcMax31855Spi::Data> TcMax31855Spi::FetchData() {
+    if (!IsDataReady()) return std::nullopt;
+
+    TcMax31855Spi::Data data;
+
+    uint32_t d = ((uint32_t)_rxBuffer[0] << 24) | ((uint32_t)_rxBuffer[1] << 16) | ((uint32_t)_rxBuffer[2] << 8) | ((uint32_t)_rxBuffer[3]);
+    _state = DriverState::IDLE;
 
     // detect no data
     if (d == 0) return data;
