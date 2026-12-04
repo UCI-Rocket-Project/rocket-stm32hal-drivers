@@ -1,4 +1,5 @@
 #include "tc_max31855_spi.h"
+#include <optional>
 
 TcMax31855Spi::TcMax31855Spi(SPI_HandleTypeDef *hspi, GPIO_TypeDef *csPort, uint16_t csPin) : _hspi(hspi), _csPort(csPort), _csPin(csPin) {}
 
@@ -52,11 +53,11 @@ std::optional<TcMax31855Spi::Data> TcMax31855Spi::FetchData() {
 
     // detect no data
     if (d == 0) {
-        return data;
+        return std::nullopt;
     }
     // detect fault
     if (d & 0x10000) {
-        return data;
+        return std::nullopt;
     }
 
     // TC temperature is bit 31 to bit 18
