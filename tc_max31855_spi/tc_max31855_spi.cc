@@ -21,7 +21,10 @@ bool TcMax31855Spi::StartReadAsync() {
 void TcMax31855Spi::HandleRxComplete() {
     if (_state != DriverState::RECEIVING) return;
     HAL_GPIO_WritePin(_csPort, _csPin, GPIO_PIN_SET);
-    _state = DriverState::DATA_READY;
+    // Publish only complete frames so the receive buffer can be reused immediately.
+    _completedFrame = ((uint32_t)_rxBuffer[0] << 24) | ((uint32_t)_rxBuffer[1] << 16) | ((uint32_t)_rxBuffer[2] << 8) | ((uint32_t)_rxBuffer[3]);
+    _dataReady = true;
+    _state = DriverState::IDLE;
 }
 
 void TcMax31855Spi::HandleError() {
@@ -30,20 +33,31 @@ void TcMax31855Spi::HandleError() {
     _state = DriverState::ERROR;
 }
 
-bool TcMax31855Spi::IsDataReady() const { return _state == DriverState::DATA_READY; }
+bool TcMax31855Spi::IsDataReady() const {
+    return _dataReady;
+}
 
 std::optional<TcMax31855Spi::Data> TcMax31855Spi::FetchData() {
     if (!IsDataReady()) return std::nullopt;
 
+    // Consume the latest data with interrupts disabled so it can't be written to while
+    // we snapshot it
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    uint32_t d = _completedFrame;
+    _dataReady = false;
+    __set_PRIMASK(primask);
+
     TcMax31855Spi::Data data;
 
-    uint32_t d = ((uint32_t)_rxBuffer[0] << 24) | ((uint32_t)_rxBuffer[1] << 16) | ((uint32_t)_rxBuffer[2] << 8) | ((uint32_t)_rxBuffer[3]);
-    _state = DriverState::IDLE;
-
     // detect no data
-    if (d == 0) return data;
+    if (d == 0) {
+        return data;
+    }
     // detect fault
-    if (d & 0x10000) return data;
+    if (d & 0x10000) {
+        return data;
+    }
 
     // TC temperature is bit 31 to bit 18
     int32_t tcTempBits = ((d >> 18) & 0x3FFF);
