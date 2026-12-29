@@ -7,7 +7,7 @@
 
 // Mock the interrupt enable/disable for testing purposes
 #ifdef __arm__
-#include "stm32f1xx_hal.h"
+#include "main.h"
 #define SCHEDULER_CRITICAL_ENTER()      \
     uint32_t primask = __get_PRIMASK(); \
     __disable_irq()
