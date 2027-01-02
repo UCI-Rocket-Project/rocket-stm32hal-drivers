@@ -1,7 +1,7 @@
 # UCIRP STM32 HAL Drivers
 To use the drivers, add this repository as a submodule with:
 ```sh
-git submodule add https://github.com/UCI-Rocket-Project/stm32hal-drivers.git lib
+git submodule add https://github.com/UCI-Rocket-Project/stm32hal-drivers.git RocketDrivers
 ```
 
 ### Contributing
